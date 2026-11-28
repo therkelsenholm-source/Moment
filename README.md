@@ -2,7 +2,17 @@
 
 Lille web-app til at styre en BeoSound Moment via B&O's BeoLink/ASE-API (port 8080).
 
-## Start
+## Kør i Docker
+
+    docker compose up -d --build     # byg og start (containeren hedder Moment)
+    docker stop Moment               # sluk
+    docker start Moment              # tænd igen
+
+Åbn http://localhost:8765 – eller fra telefonen: `http://<computerens-ip>:8765`. Moment's adresse sættes med
+`MOMENT_IP` i `docker-compose.yml` (standard `192.168.1.76`). Containeren starter selv igen efter genstart af
+computeren, medmindre den er stoppet.
+
+## Start uden Docker
 
     python3 server.py [moment-ip] [port]
 
