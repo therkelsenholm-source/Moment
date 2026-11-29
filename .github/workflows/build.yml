@@ -1,0 +1,78 @@
+name: Build
+
+# Smoke test and the Docker image (pushed to ghcr.io/<owner>/moment on main and on version tags).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Smoke test (start without a Moment, serve the page, answer the API with 502)
+        run: |
+          python -m py_compile server.py
+          MOMENT_IP=127.0.0.1 PORT=8765 python server.py &
+          sleep 2
+          curl -fsS http://localhost:8765/ | grep -qi "<html"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8765/api/BeoDevice)" = "502"
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/moment
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha,format=short
+      - name: Build (and push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: moment:test
+          cache-from: type=gha
+      - name: Check the image starts
+        run: |
+          docker run -d --name moment-test -e MOMENT_IP=127.0.0.1 -p 8765:8765 moment:test
+          for i in $(seq 1 15); do curl -fsS http://localhost:8765/ > /dev/null && break; sleep 1; done
+          curl -fsS http://localhost:8765/ | grep -qi "<html"
+          docker rm -f moment-test
+      - name: Push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
